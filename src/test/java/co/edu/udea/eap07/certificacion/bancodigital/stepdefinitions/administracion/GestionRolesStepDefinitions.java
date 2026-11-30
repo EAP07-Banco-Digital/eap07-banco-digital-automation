@@ -1,14 +1,11 @@
 package co.edu.udea.eap07.certificacion.bancodigital.stepdefinitions.administracion;
 
-import co.edu.udea.eap07.certificacion.bancodigital.config.ConfiguracionEntorno;
 import co.edu.udea.eap07.certificacion.bancodigital.models.administracion.SolicitudCambioRol;
-import co.edu.udea.eap07.certificacion.bancodigital.models.autenticacion.SolicitudInicioSesion;
 import co.edu.udea.eap07.certificacion.bancodigital.models.autenticacion.SolicitudRegistro;
+import co.edu.udea.eap07.certificacion.bancodigital.stepdefinitions.PreparacionApi;
 import co.edu.udea.eap07.certificacion.bancodigital.tasks.administracion.CambiarRolUsuario;
 import co.edu.udea.eap07.certificacion.bancodigital.tasks.autenticacion.IniciarSesion;
-import co.edu.udea.eap07.certificacion.bancodigital.tasks.autenticacion.RegistrarUsuario;
 import co.edu.udea.eap07.certificacion.bancodigital.utils.ClavesMemoria;
-import co.edu.udea.eap07.certificacion.bancodigital.utils.datos.DatosRegistro;
 import io.cucumber.java.After;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Given;
@@ -17,7 +14,6 @@ import io.cucumber.java.en.When;
 import io.restassured.response.Response;
 import net.serenitybdd.screenplay.Actor;
 import net.serenitybdd.screenplay.actors.OnStage;
-import net.serenitybdd.screenplay.rest.questions.LastResponse;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
@@ -33,7 +29,6 @@ public class GestionRolesStepDefinitions {
     private Actor administrador;
     private Actor cliente;
     private Actor objetivo;
-    private SolicitudRegistro registroCliente;
     private SolicitudRegistro registroObjetivo;
     private long idObjetivo;
     private String rolSolicitado;
@@ -41,7 +36,8 @@ public class GestionRolesStepDefinitions {
 
     @Given("an administrator is signed in")
     public void unAdministradorHaIniciadoSesion() {
-        autenticarAdministrador();
+        this.administrador = OnStage.theActorCalled("Administrador");
+        PreparacionApi.autenticarAdministrador(administrador);
     }
 
     @Given("a disposable customer has been registered")
@@ -65,8 +61,8 @@ public class GestionRolesStepDefinitions {
 
     @And("the customer should be identified with the new role when signing in again")
     public void elClienteDebeSerIdentificadoConElNuevoRolAlIniciarSesion() {
-        objetivo.attemptsTo(IniciarSesion.conCredenciales(credenciales(registroObjetivo)));
-        Response respuesta = ultimaRespuesta(objetivo);
+        objetivo.attemptsTo(IniciarSesion.conCredenciales(PreparacionApi.credenciales(registroObjetivo)));
+        Response respuesta = PreparacionApi.ultimaRespuesta(objetivo);
         assertThat("Nuevo inicio de sesión del cliente", respuesta.statusCode(), equalTo(200));
         assertThat(respuesta.path("rol"), equalTo(ROL_ADMIN));
     }
@@ -74,9 +70,8 @@ public class GestionRolesStepDefinitions {
     @Given("a signed-in customer without administration permissions")
     public void unClienteAutenticadoSinPermisosDeAdministracion() {
         this.cliente = OnStage.theActorCalled("ClienteSinPermisos");
-        this.registroCliente = DatosRegistro.solicitudValida();
-        registrar(cliente, registroCliente);
-        autenticar(cliente, registroCliente, ROL_CLIENTE);
+        PreparacionApi.registrarYAutenticarCliente(cliente);
+        assertThat(PreparacionApi.ultimaRespuesta(cliente).path("rol"), equalTo(ROL_CLIENTE));
     }
 
     @And("another disposable customer has been registered")
@@ -99,8 +94,8 @@ public class GestionRolesStepDefinitions {
 
     @And("the target customer should still be identified as a customer when signing in")
     public void elClienteObjetivoSigueSiendoIdentificadoComoCliente() {
-        objetivo.attemptsTo(IniciarSesion.conCredenciales(credenciales(registroObjetivo)));
-        Response respuesta = ultimaRespuesta(objetivo);
+        objetivo.attemptsTo(IniciarSesion.conCredenciales(PreparacionApi.credenciales(registroObjetivo)));
+        Response respuesta = PreparacionApi.ultimaRespuesta(objetivo);
         assertThat("Inicio de sesión del cliente objetivo", respuesta.statusCode(), equalTo(200));
         assertThat(respuesta.path("rol"), equalTo(ROL_CLIENTE));
     }
@@ -118,60 +113,20 @@ public class GestionRolesStepDefinitions {
 
         administrador.attemptsTo(CambiarRolUsuario.deUsuario(
                 idObjetivo, new SolicitudCambioRol(ROL_CLIENTE)));
-        Response restauracion = ultimaRespuesta(administrador);
+        Response restauracion = PreparacionApi.ultimaRespuesta(administrador);
         assertThat("Restauración del rol del usuario de prueba", restauracion.statusCode(), equalTo(200));
         assertThat(restauracion.path("rol"), equalTo(ROL_CLIENTE));
-
-        objetivo.attemptsTo(IniciarSesion.conCredenciales(credenciales(registroObjetivo)));
-        Response verificacion = ultimaRespuesta(objetivo);
-        assertThat("Verificación del rol restaurado", verificacion.statusCode(), equalTo(200));
-        assertThat(verificacion.path("rol"), equalTo(ROL_CLIENTE));
-    }
-
-    private void autenticarAdministrador() {
-        ConfiguracionEntorno entorno = ConfiguracionEntorno.desdeEntorno();
-        this.administrador = OnStage.theActorCalled("Administrador");
-        administrador.attemptsTo(IniciarSesion.conCredenciales(new SolicitudInicioSesion(
-                entorno.adminEmail(), entorno.adminPassword())));
-        Response respuesta = ultimaRespuesta(administrador);
-        assertThat("Inicio de sesión del administrador", respuesta.statusCode(), equalTo(200));
-        assertThat("Rol del administrador", respuesta.path("rol"), equalTo(ROL_ADMIN));
-        String token = administrador.recall(ClavesMemoria.JWT);
-        assertThat("Token del administrador", token != null && !token.isBlank(), equalTo(true));
     }
 
     private void registrarObjetivo() {
         this.objetivo = OnStage.theActorCalled("UsuarioObjetivo");
-        this.registroObjetivo = DatosRegistro.solicitudValida();
-        registrar(objetivo, registroObjetivo);
-        this.idObjetivo = ((Number) ultimaRespuesta(objetivo).path("usuarioId")).longValue();
-    }
-
-    private void registrar(Actor actor, SolicitudRegistro registro) {
-        actor.attemptsTo(RegistrarUsuario.conDatos(registro));
-        Response respuesta = ultimaRespuesta(actor);
-        assertThat("Registro del usuario de prueba", respuesta.statusCode(), equalTo(201));
-        assertThat("Identificador del usuario de prueba", respuesta.path("usuarioId"), notNullValue());
-    }
-
-    private void autenticar(Actor actor, SolicitudRegistro registro, String rolEsperado) {
-        actor.attemptsTo(IniciarSesion.conCredenciales(credenciales(registro)));
-        Response respuesta = ultimaRespuesta(actor);
-        assertThat("Inicio de sesión del usuario de prueba", respuesta.statusCode(), equalTo(200));
-        assertThat(respuesta.path("rol"), equalTo(rolEsperado));
+        this.registroObjetivo = PreparacionApi.registrarYAutenticarCliente(objetivo);
+        this.idObjetivo = ((Number) objetivo.recall(ClavesMemoria.USUARIO_ID)).longValue();
     }
 
     private void cambiarRol(Actor actor, String rol) {
         this.rolSolicitado = rol;
         actor.attemptsTo(CambiarRolUsuario.deUsuario(idObjetivo, new SolicitudCambioRol(rol)));
-        this.respuestaCambio = ultimaRespuesta(actor);
-    }
-
-    private static SolicitudInicioSesion credenciales(SolicitudRegistro registro) {
-        return new SolicitudInicioSesion(registro.getEmail(), registro.getPassword());
-    }
-
-    private static Response ultimaRespuesta(Actor actor) {
-        return actor.asksFor(LastResponse.received());
+        this.respuestaCambio = PreparacionApi.ultimaRespuesta(actor);
     }
 }
