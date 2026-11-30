@@ -11,7 +11,7 @@ import org.junit.runner.RunWith;
                 "co.edu.udea.eap07.certificacion.bancodigital.hooks",
                 "co.edu.udea.eap07.certificacion.bancodigital.stepdefinitions"
         },
-        tags = "not @technical-local",
+        tags = "not @technical-local and not @serial",
         snippets = CucumberOptions.SnippetType.CAMELCASE
 )
 public class Runner {}
